@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Dataset Manager - Motor Monitoring System</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #07131c;
+            --panel: #0d1c28;
+            --panel-2: #102433;
+            --border: #1c3a4d;
+            --text: #e8f4f8;
+            --muted: #7d9aab;
+            --green: #22c55e;
+            --green-2: #16a34a;
+            --amber: #f59e0b;
+            --red: #ef4444;
+            --blue: #3b82f6;
+            --cyan: #22d3ee;
+        }
+        * { box-sizing: border-box; }
+        body {
+            background: radial-gradient(1200px 600px at 20% -10%, #123047 0%, var(--bg) 45%);
+            color: var(--text);
+            font-family: Inter, Arial, sans-serif;
+            margin: 0;
+            padding: 6px 8px 4px;
+        }
+        .app-frame {
+            border: 1px solid var(--border); border-radius: 18px;
+            padding: 8px 10px 6px; background: rgba(7, 19, 28, 0.55);
+            max-width: 1920px; margin: 0 auto;
+        }
+
+        /* ===== HEADER (sama dengan index & history) ===== */
+        .app-header {
+            position: relative;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 46px;
+            padding: 2px 4px 4px;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 4px;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-icon {
+            width: 34px; height: 34px; border-radius: 8px;
+            background: linear-gradient(180deg, #1d4ed8, #0ea5e9);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 16px;
+        }
+        .brand h1 { font-size: 16px; letter-spacing: 0.6px; margin: 0; }
+        .brand p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+        .menu-btn { border: 0; color: #fff; cursor: pointer; font-family: inherit; }
+        .menu-btn:hover { filter: brightness(1.15); }
+        .menu-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,.55);
+            opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 998;
+        }
+        .menu-overlay.open { opacity: 1; pointer-events: auto; }
+        .side-menu {
+            position: fixed; top: 0; left: 0; height: 100%; width: 270px;
+            background: var(--panel); border-right: 1px solid var(--border);
+            padding: 16px 12px; z-index: 999; overflow-y: auto;
+            transform: translateX(-100%); transition: transform .2s;
+        }
+        .side-menu.open { transform: translateX(0); }
+        .side-menu-title {
+            font-size: 12px; font-weight: 800; letter-spacing: .8px;
+            color: var(--cyan); margin: 4px 8px 14px;
+            padding-bottom: 10px; border-bottom: 1px solid var(--border);
+        }
+        .side-menu-group {
+            font-size: 10px; font-weight: 800; letter-spacing: 1px;
+            color: var(--muted); margin: 14px 8px 6px;
+        }
+        .side-menu a {
+            display: block; padding: 9px 12px; margin-bottom: 3px;
+            color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600;
+            border-radius: 8px;
+        }
+        .side-menu a:hover { background: var(--panel-2); color: var(--cyan); }
+        .side-menu a.active { color: var(--cyan); background: var(--panel-2); }
+        .header-right { display: flex; align-items: center; gap: 12px; }
+        #live-datetime { font-size: 12px; color: #cbd5e1; }
+        .sys-online { color: var(--green); font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .sys-online::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+        .back-link { color: var(--cyan); text-decoration: none; font-size: 12px; font-weight: 600; padding: 6px 10px; border: 1px solid var(--cyan); border-radius: 6px; }
+        .back-link:hover { background: rgba(34,211,238,0.1); }
+
+        /* ===== PANEL (sama dengan history-panel) ===== */
+        .panel {
+            background: linear-gradient(180deg, #102433, #0c1d29);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px;
+            min-width: 0;
+        }
+        .panel-header {
+            display: flex; justify-content: space-between; align-items: center;
+            gap: 6px; flex-wrap: wrap; margin-bottom: 6px; min-height: 30px;
+        }
+        .panel-header h3 {
+            font-size: 10px; color: var(--muted); margin: 0; letter-spacing: 0.4px; font-weight: 700;
+        }
+        .title-icon {
+            display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center;
+            margin-right: 5px; border-radius: 4px; background: rgba(59,130,246,0.18);
+            font-size: 10px; vertical-align: middle; letter-spacing: 0;
+        }
+        .count-badge {
+            background: rgba(59,130,246,0.18); color: #bfdbfe; border: 1px solid var(--blue);
+            padding: 1px 8px; border-radius: 10px; font-size: 10px; font-weight: 700; margin-left: 6px;
+        }
+
+        .main-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+            gap: 8px; align-items: start; margin-top: 8px;
+        }
+        .side-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .stored-panel { margin-top: 8px; }
+
+        /* ===== KAMERA (sama dengan cam-wrapper di dashboard) ===== */
+        .capture-area { display: flex; flex-direction: column; gap: 8px; }
+        .video-wrapper {
+            position: relative;
+            background: #12161b;
+            border: 1px solid #163042;
+            border-radius: 6px;
+            overflow: hidden;
+            aspect-ratio: 16 / 9;
+        }
+        #captureVideo { width: 100%; height: 100%; object-fit: contain; }
+        #annotationCanvas {
+            position: absolute; top: 0; left: 0;
+            width: 100%; height: 100%;
+            cursor: crosshair;
+        }
+        .cam-live-indicator {
+            position: absolute; top: 10px; left: 10px; z-index: 10;
+            display: flex; align-items: center; gap: 6px;
+            background: rgba(0,0,0,0.7); color: #fff; font-size: 10px; font-weight: 700;
+            padding: 4px 8px; border-radius: 4px; pointer-events: none;
+        }
+        .cam-live-indicator::before {
+            content: ""; width: 7px; height: 7px; border-radius: 50%;
+            background: var(--green); animation: blink 1s infinite;
+        }
+        .cam-live-indicator.frozen::before { background: var(--amber); animation: none; }
+        @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+        /* ===== TOMBOL (sama dengan btn-mode / btn-start dashboard) ===== */
+        .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn {
+            background: #1d4ed8; border: 1px solid #3b82f6; color: #fff;
+            padding: 7px 12px; border-radius: 8px;
+            font-weight: 800; font-size: 11px; cursor: pointer; font-family: inherit;
+        }
+        .btn:hover:not(:disabled) { filter: brightness(1.15); }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-green { background: #16a34a; border-color: #22c55e; }
+        .btn-amber { background: #b45309; border-color: var(--amber); }
+        .btn-red { background: #dc2626; border-color: var(--red); }
+        .btn-small { padding: 5px 10px; }
+
+        /* ===== INPUT ===== */
+        .label-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+        .label-row label { font-size: 11px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+        .label-row input[type="text"] { flex: 1; min-width: 0; }
+        input[type="text"], input[type="file"] {
+            background: #07131c; border: 1px solid var(--border); color: #fff;
+            padding: 7px 8px; border-radius: 6px; font-size: 12px; font-family: inherit;
+        }
+        input[type="text"]:focus { outline: 1px solid var(--cyan); border-color: var(--cyan); }
+        input[type="file"] { color: var(--text); max-width: 100%; }
+        input[type="file"]::file-selector-button {
+            background: #132838; border: 1px solid var(--border); color: var(--text);
+            border-radius: 6px; padding: 4px 8px; margin-right: 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+        }
+        .upload-area { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+        /* ===== DAFTAR BOX (sama dengan tabel history) ===== */
+        .box-list {
+            background: #07131c; border: 1px solid #163042; border-radius: 6px;
+            padding: 4px 8px; max-height: 190px; overflow-y: auto; font-size: 11px;
+        }
+        .box-item {
+            display: flex; justify-content: space-between; padding: 4px 0;
+            border-bottom: 1px solid #163042; color: #dbeafe;
+        }
+        .box-item:last-child { border-bottom: none; }
+        .box-empty { color: var(--muted); text-align: center; padding: 8px 0; }
+
+        /* ===== PESAN ===== */
+        .messages { margin-top: 8px; font-size: 11px; }
+        .msg { padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; font-weight: 600; }
+        .msg-success { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid var(--green); }
+        .msg-danger  { background: rgba(239,68,68,0.15); color: var(--red); border: 1px solid var(--red); }
+        .msg-warning { background: rgba(245,158,11,0.15); color: var(--amber); border: 1px solid var(--amber); }
+        #cameraError { display: none; margin: 8px 0 0; }
+
+        /* ===== GAMBAR TERSIMPAN ===== */
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+        .thumb {
+            border: 1px solid #163042; border-radius: 6px; overflow: hidden;
+            background: #07131c; display: flex; flex-direction: column;
+        }
+        .thumb:hover { border-color: rgba(34,211,238,0.5); }
+        .thumb img { width: 100%; height: 100px; object-fit: cover; display: block; }
+        .thumb-info {
+            padding: 6px; font-size: 10px; color: var(--muted); flex: 1;
+            display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+        }
+        .thumb-name { word-break: break-word; color: #dbeafe; }
+        .delete-btn {
+            background: transparent; border: 1px solid var(--red); color: var(--red);
+            border-radius: 4px; padding: 3px 6px; font-size: 10px; cursor: pointer;
+            font-weight: 700; font-family: inherit; width: 100%;
+        }
+        .delete-btn:hover { background: rgba(239,68,68,0.12); }
+        .empty { text-align: center; color: var(--muted); padding: 28px 16px; font-size: 12px; }
+
+        /* ===== FOOTER ===== */
+        .app-footer {
+            margin-top: 8px; padding: 6px 8px; border: 1px solid var(--border);
+            border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+            color: var(--muted); font-size: 11px; background: #0c1d29;
+        }
+        .app-footer strong { margin-left: 4px; }
+
+        @media (max-width: 1100px) {
+            .main-grid { grid-template-columns: 1fr; }
+            .app-header { height: auto; flex-wrap: wrap; gap: 6px; }
+            .app-footer { flex-wrap: wrap; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-frame">
+    <div class="menu-overlay" id="menu-overlay"></div>
+    <nav class="side-menu" id="side-menu" aria-hidden="true">
+        <div class="side-menu-title">MOTOR MONITORING SYSTEM</div>
+        <div class="side-menu-group">HALAMAN</div>
+        <a href="/">🏠 Dashboard</a>
+        <a href="/performance">▤ Performance History</a>
+        <a href="/dataset" class="active">🗂 Dataset Manager</a>
+    </nav>
+
+    <div class="app-header">
+        <div class="brand">
+            <button class="brand-icon menu-btn" id="menu-btn" aria-label="Buka menu" aria-expanded="false">☰</button>
+            <div>
+                <h1>IMAGE DATASET MANAGER</h1>
+                <p>Motor 1 - Generator (Induction Motor)</p>
+            </div>
+        </div>
+        <div class="header-right">
+            <div id="live-datetime">Loading Date...</div>
+            <div class="sys-online"><span id="system-state-label">CONNECTING...</span></div>
+            <a href="/" class="back-link">← Dashboard</a>
+        </div>
+    </div>
+
+    <div id="cameraError" class="msg msg-danger"></div>
+
+    <div class="main-grid">
+        <!-- Kiri: kamera + tombol aksi -->
+        <div class="panel">
+            <div class="panel-header">
+                <h3><span class="title-icon">📷</span>CAMERA CAPTURE &amp; ANNOTATION</h3>
+            </div>
+            <div class="capture-area">
+                <div class="video-wrapper">
+                    <img id="captureVideo" src="/raw_feed" alt="Live camera" style="display:block;">
+                    <canvas id="annotationCanvas" style="display:none;"></canvas>
+                    <div class="cam-live-indicator" id="camIndicator">LIVE</div>
+                </div>
+                <div class="btn-row">
+                    <button class="btn btn-amber" id="captureBtn">Capture Frame</button>
+                    <button class="btn" id="newCaptureBtn" style="display:none;">New Capture</button>
+                    <button class="btn" id="undoBoxBtn" disabled>Undo Box</button>
+                    <button class="btn btn-green" id="saveAnnotationBtn" disabled>Save to Dataset</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kanan: kelas & daftar box, lalu upload -->
+        <div class="side-col">
+            <div class="panel">
+                <div class="panel-header">
+                    <h3><span class="title-icon">▭</span>CLASS &amp; BOUNDING BOXES</h3>
+                </div>
+                <div class="label-row">
+                    <label for="classLabel">Class Label</label>
+                    <input type="text" id="classLabel" placeholder="e.g. motor, LEMARI, panel" value="motor" list="classList">
+                    <datalist id="classList">
+                        <option value="motor">
+                        <option value="LEMARI">
+                        <option value="panel">
+                        <option value="kabel">
+                    </datalist>
+                    <button type="button" class="btn btn-small" id="addClassBtn">+ Add Class</button>
+                </div>
+                <div class="box-list" id="boxList">
+                    <div class="box-empty">Draw boxes on image after capture</div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <h3><span class="title-icon">⬆</span>UPLOAD EXISTING IMAGES</h3>
+                </div>
+                <form action="/upload_dataset" method="post" enctype="multipart/form-data" class="upload-area">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="file" name="images" multiple accept=".png,.jpg,.jpeg,.gif,.bmp,.webp" required>
+                    <button type="submit" class="btn btn-green">Upload Images</button>
+                </form>
+                {% if get_flashed_messages() %}
+                <div class="messages">
+                    {% with messages = get_flashed_messages(with_categories=true) %}
+                        {% for category, message in messages %}
+                            <div class="msg msg-{{ category }}">{{ message }}</div>
+                        {% endfor %}
+                    {% endwith %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="panel stored-panel">
+        <div class="panel-header">
+            <h3><span class="title-icon">🗂</span>STORED IMAGES<span class="count-badge">{{ images|length }}</span></h3>
+        </div>
+        {% if images %}
+        <div class="grid">
+            {% for img in images %}
+            <div class="thumb">
+                <img src="/static/dataset/{{ img }}" alt="{{ img }}" title="{{ img }}">
+                <div class="thumb-info">
+                    <div class="thumb-name">{{ img }}</div>
+                    <form method="post" action="/delete_dataset_image/{{ img }}" style="margin:0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="delete-btn" onclick="return confirm('Delete {{ img }}?');">Delete</button>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty">
+            Belum ada gambar. Capture dari kamera atau upload gambar untuk mulai membuat dataset.
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="app-footer">
+        <div>Motor Name <strong style="color:#fff;">Motor 1 - Generator</strong></div>
+        <div>Location <strong style="color:#fff;">Production Line 1</strong></div>
+        <div>Last Updated <strong style="color:#fff;" id="footer-updated">-</strong></div>
+        <div style="color: var(--green); font-weight: 700;">● System Normal</div>
+    </div>
+    </div><!-- /.app-frame -->
+
+    <script>
+        // ===== Menu samping (sama dengan index & history) =====
+        (function () {
+            const btn = document.getElementById('menu-btn');
+            const menu = document.getElementById('side-menu');
+            const overlay = document.getElementById('menu-overlay');
+
+            function setMenu(open) {
+                menu.classList.toggle('open', open);
+                overlay.classList.toggle('open', open);
+                btn.setAttribute('aria-expanded', String(open));
+                menu.setAttribute('aria-hidden', String(!open));
+            }
+
+            btn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
+            overlay.addEventListener('click', () => setMenu(false));
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+        })();
+
+        // ===== Status koneksi & jam =====
+        const socket = io();
+        socket.on('connect', () => {
+            const l = document.getElementById('system-state-label');
+            l.innerText = 'ONLINE (SOCKET.IO)';
+            l.style.color = '#22c55e';
+        });
+        socket.on('disconnect', () => {
+            const l = document.getElementById('system-state-label');
+            l.innerText = 'OFFLINE';
+            l.style.color = '#E74C3C';
+        });
+
+        function updateLiveDateTime() {
+            const now = new Date();
+            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            const text = now.toLocaleDateString('id-ID', options);
+            document.getElementById('live-datetime').innerText = text;
+            document.getElementById('footer-updated').innerText = text;
+        }
+        updateLiveDateTime();
+        setInterval(updateLiveDateTime, 1000);
+
+        // ===== Capture & anotasi =====
+        const video = document.getElementById('captureVideo');
+        const videoWrapper = document.querySelector('.video-wrapper');
+        const camIndicator = document.getElementById('camIndicator');
+        const cameraError = document.getElementById('cameraError');
+
+        // Samakan rasio kotak dengan rasio asli gambar kamera agar tidak gepeng
+        function matchRatio(w, h) {
+            if (w && h) videoWrapper.style.aspectRatio = w + ' / ' + h;
+        }
+        video.addEventListener('load', () => {
+            matchRatio(video.naturalWidth, video.naturalHeight);
+            cameraError.style.display = 'none';
+        });
+        video.addEventListener('error', () => {
+            cameraError.innerText = 'Kamera server tidak tersedia. Periksa koneksi kamera pada komputer server.';
+            cameraError.style.display = 'block';
+        });
+
+        const canvas = document.getElementById('annotationCanvas');
+        const ctx = canvas.getContext('2d');
+        const captureBtn = document.getElementById('captureBtn');
+        const undoBoxBtn = document.getElementById('undoBoxBtn');
+        const saveAnnotationBtn = document.getElementById('saveAnnotationBtn');
+        const boxList = document.getElementById('boxList');
+        const classLabel = document.getElementById('classLabel');
+        const addClassBtn = document.getElementById('addClassBtn');
+
+        let capturedImageData = null;
+        let capturedImage = null;
+        let boxes = [];
+        let currentBox = null;
+        let isDrawing = false;
+
+        const classRegistry = new Map();
+        let nextClassId = 0;
+
+        function getClassId(label) {
+            if (!classRegistry.has(label)) {
+                classRegistry.set(label, nextClassId++);
+            }
+            return classRegistry.get(label);
+        }
+
+        function updateClassRegistry() {
+            const label = classLabel.value.trim();
+            if (label) getClassId(label);
+        }
+
+        addClassBtn.addEventListener('click', () => {
+            const label = classLabel.value.trim();
+            if (label) {
+                getClassId(label);
+                alert(`Class "${label}" registered as ID ${classRegistry.get(label)}`);
+            }
+        });
+
+        classLabel.addEventListener('change', updateClassRegistry);
+        classLabel.addEventListener('blur', updateClassRegistry);
+
+        captureBtn.addEventListener('click', async () => {
+            captureBtn.disabled = true;
+            try {
+                const res = await fetch('/snapshot', { cache: 'no-store' });
+                if (!res.ok) throw new Error('Kamera server tidak tersedia (' + res.status + ')');
+                const blob = await res.blob();
+                capturedImageData = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => reject(new Error('Gagal membaca gambar'));
+                    reader.readAsDataURL(blob);
+                });
+            } catch (err) {
+                alert('Capture gagal: ' + err.message);
+                captureBtn.disabled = false;
+                return;
+            }
+
+            capturedImage = new Image();
+            capturedImage.onload = () => {
+                canvas.width = capturedImage.naturalWidth;
+                canvas.height = capturedImage.naturalHeight;
+                matchRatio(canvas.width, canvas.height);
+                ctx.drawImage(capturedImage, 0, 0, canvas.width, canvas.height);
+            };
+            capturedImage.src = capturedImageData;
+
+            boxes = [];
+            updateBoxList();
+            saveAnnotationBtn.disabled = false;
+
+            // Bekukan tampilan live: sembunyikan stream, tampilkan canvas anotasi
+            video.style.display = 'none';
+            canvas.style.display = 'block';
+            canvas.style.cursor = 'crosshair';
+            camIndicator.textContent = 'CAPTURED';
+            camIndicator.classList.add('frozen');
+            document.getElementById('newCaptureBtn').style.display = '';
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (!capturedImageData) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+            currentBox = { startX: x, startY: y };
+            isDrawing = true;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (!isDrawing || !currentBox) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+            redrawCanvas();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(currentBox.startX, currentBox.startY, x - currentBox.startX, y - currentBox.startY);
+        });
+
+        canvas.addEventListener('mouseup', (e) => {
+            if (!isDrawing || !currentBox) return;
+            const rect = canvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+            const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+            const width = Math.abs(x - currentBox.startX);
+            const height = Math.abs(y - currentBox.startY);
+            if (width > 10 && height > 10) {
+                const boxX = Math.min(currentBox.startX, x);
+                const boxY = Math.min(currentBox.startY, y);
+
+                const centerX = (boxX + width / 2) / canvas.width;
+                const centerY = (boxY + height / 2) / canvas.height;
+                const normW = width / canvas.width;
+                const normH = height / canvas.height;
+
+                const label = classLabel.value.trim() || 'object';
+                const classIdx = getClassId(label);
+
+                boxes.push({
+                    class: classIdx,
+                    label: label,
+                    x: centerX.toFixed(6),
+                    y: centerY.toFixed(6),
+                    w: normW.toFixed(6),
+                    h: normH.toFixed(6),
+                    pixelBox: { x: boxX, y: boxY, w: width, h: height }
+                });
+                updateBoxList();
+                redrawCanvas();
+            }
+            isDrawing = false;
+            currentBox = null;
+        });
+
+        function redrawCanvas() {
+            if (!capturedImage) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(capturedImage, 0, 0, canvas.width, canvas.height);
+            boxes.forEach((box) => {
+                ctx.strokeStyle = '#22c55e';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(box.pixelBox.x, box.pixelBox.y, box.pixelBox.w, box.pixelBox.h);
+                ctx.fillStyle = '#22c55e';
+                ctx.fillRect(box.pixelBox.x, box.pixelBox.y - 20, 80, 20);
+                ctx.fillStyle = '#000';
+                ctx.font = 'bold 14px Inter';
+                ctx.fillText(`${box.label || 'Class ' + box.class}`, box.pixelBox.x + 4, box.pixelBox.y - 6);
+            });
+        }
+
+        function updateBoxList() {
+            if (boxes.length === 0) {
+                boxList.innerHTML = '<div class="box-empty">No boxes drawn yet</div>';
+                undoBoxBtn.disabled = true;
+            } else {
+                boxList.innerHTML = boxes.map((b, i) =>
+                    `<div class="box-item"><span>Box ${i+1}: ${b.label} (ID ${b.class})</span><span>${b.x}, ${b.y}</span></div>`
+                ).join('');
+                undoBoxBtn.disabled = false;
+            }
+        }
+
+        undoBoxBtn.addEventListener('click', () => {
+            boxes.pop();
+            updateBoxList();
+            redrawCanvas();
+        });
+
+        document.getElementById('newCaptureBtn').addEventListener('click', () => {
+            // Reset annotation state
+            boxes = [];
+            capturedImageData = null;
+            updateBoxList();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Show live video again
+            video.style.display = 'block';
+            canvas.style.display = 'none';
+            canvas.style.cursor = 'default';
+            camIndicator.textContent = 'LIVE';
+            camIndicator.classList.remove('frozen');
+            document.getElementById('newCaptureBtn').style.display = 'none';
+
+            // Enable capture, disable save
+            captureBtn.disabled = false;
+            saveAnnotationBtn.disabled = true;
+        });
+
+        saveAnnotationBtn.addEventListener('click', async () => {
+            if (!capturedImageData) {
+                alert('No captured image to save');
+                return;
+            }
+
+            const payload = {
+                image: capturedImageData,
+                boxes: boxes
+            };
+
+            try {
+                const response = await fetch('/capture_dataset', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+                    },
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                if (result.success) {
+                    alert(`Saved: ${result.filename} with ${boxes.length} annotation(s)`);
+                    location.reload();
+                } else {
+                    alert('Error: ' + (result.error || 'Unknown error'));
+                }
+            } catch (err) {
+                alert('Save failed: ' + err.message);
+            }
+        });
+    </script>
+</body>
+</html>
