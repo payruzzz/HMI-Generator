@@ -98,7 +98,22 @@ Kamera dibuka oleh **server** (indeks kamera `0`), bukan oleh browser. Karena it
 |---|---|
 | `FLASK_SECRET_KEY` | Secret key session. Jika kosong, dibuat otomatis dan disimpan di `.flask_secret` |
 | `ALLOWED_ORIGINS` | Daftar origin CORS dipisah koma, contoh `http://a:5000,http://b:5000` |
-| `FLASK_DEBUG` | `true` untuk mode debug |
+|| `FLASK_DEBUG` | `true` untuk mode debug |
+|| `FIREBASE_DATABASE_URL` | URL Realtime Database Firebase (default `https://hmi-generator-default-rtdb.firebaseio.com`) |
+
+### Firebase — Riwayat Motor
+
+Sistem menulis data motor ke Firebase Realtime Database setiap 1 detik lewat server (bukan browser):
+
+- `motor_status`: state terkini (RUNNING / STOPPED / TRIP_LOCKED) + parameter
+- `motor_history`: setiap snapshot (daftar) untuk grafik riwayat
+
+**Aktifkan Firebase:**
+1. Di Firebase Console, buat *Service Account Key* di project Anda, simpan sebagai `serviceAccountKey.json` di folder project (seluruh ini dijalankan di dalam jaringan private).
+2. Jangan set `FIREBASE_DATABASE_URL` kecuali URL database Anda berbeda.
+3. Aturan Firebase Realtime Database harus mengizinkan penulisan ke `motor_status` dan `motor_history`.
+
+Sistem tetap berjalan normal tanpa Firebase (offline/local-only). Firebase hanya akan merespons bila `serviceAccountKey.json` ada.
 
 ## Cara Memakai Dataset Manager
 
@@ -137,7 +152,7 @@ Semua request POST memerlukan token CSRF.
 ## Status & Keterbatasan
 
 - Nilai sensor dihasilkan oleh `simulate_sensors()` di `app.py` dan belum berasal dari perangkat keras.
-- Endpoint `/history` masih mengembalikan data placeholder; pembacaan riwayat riil dari Firebase belum dibuat.
+- Endpoint `/history?start=&end=` sekarang mengembalikan data riil dari Firebase Realtime Database (`motor_history`) bila Firebase diinisialisasi. Jika Firebase tidak dikonfigurasi, masih fallback ke data placeholder.
 - Interlock relay, alarm audio, dan fail-safe sensor belum diimplementasikan, karena proteksi saat ini hanya berupa logika perangkat lunak.
 - Model `yolov8n.pt` adalah model COCO bawaan. Untuk mendeteksi objek khusus, latih model dengan dataset dari Dataset Manager.
 - `signal_engine.py` adalah modul terpisah dan belum dipakai oleh aplikasi.

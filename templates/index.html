@@ -7,12 +7,6 @@
     <title>Motor Monitoring System - JY Series</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-annotation/3.0.1/chartjs-plugin-annotation.min.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
@@ -66,6 +60,35 @@
             font-size: 16px;
         }
         .brand h1 { font-size: 16px; letter-spacing: 0.6px; margin: 0; }
+        .menu-btn { border: 0; color: #fff; cursor: pointer; font-family: inherit; }
+        .menu-btn:hover { filter: brightness(1.15); }
+        .menu-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,.55);
+            opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 998;
+        }
+        .menu-overlay.open { opacity: 1; pointer-events: auto; }
+        .side-menu {
+            position: fixed; top: 0; left: 0; height: 100%; width: 270px;
+            background: var(--panel); border-right: 1px solid var(--border);
+            padding: 16px 12px; z-index: 999; overflow-y: auto;
+            transform: translateX(-100%); transition: transform .2s;
+        }
+        .side-menu.open { transform: translateX(0); }
+        .side-menu-title {
+            font-size: 12px; font-weight: 800; letter-spacing: .8px;
+            color: var(--cyan); margin: 4px 8px 14px;
+            padding-bottom: 10px; border-bottom: 1px solid var(--border);
+        }
+        .side-menu-group {
+            font-size: 10px; font-weight: 800; letter-spacing: 1px;
+            color: var(--muted); margin: 14px 8px 6px;
+        }
+        .side-menu a {
+            display: block; padding: 9px 12px; margin-bottom: 3px;
+            color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600;
+            border-radius: 8px;
+        }
+        .side-menu a:hover { background: var(--panel-2); color: var(--cyan); }
         .brand p { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
         .header-right { display: flex; align-items: center; gap: 12px; }
         #live-datetime { font-size: 12px; color: #cbd5e1; }
@@ -153,6 +176,9 @@
             flex-direction: column;
             gap: 8px;
         }
+        .mid-layout .camera-panel { grid-row: 1 / span 2; }
+        .live-panel { grid-column: 2 / 4; grid-row: 2; display: flex; flex-direction: column; min-width: 0; }
+        .live-panel .history-scroll.history-live-box { height: 150px; flex: none; }
         .camera-panel {
             background: linear-gradient(180deg, #102433, #0c1d29);
             border: 1px solid var(--border);
@@ -306,6 +332,8 @@
             .grid-container { grid-template-columns: repeat(4, 1fr); }
             .charts-row, .mid-layout, .history-grid { grid-template-columns: 1fr; }
             .cam-wrapper { min-height: 220px; }
+            .mid-layout .camera-panel { grid-row: auto; }
+            .live-panel { grid-column: auto; grid-row: auto; }
             .app-footer { flex-wrap: wrap; }
             .app-header { height: auto; min-height: 46px; flex-wrap: wrap; gap: 6px; }
             #toast-notification { max-width: 80vw; }
@@ -373,9 +401,17 @@
     </div>
 
     <div class="app-frame">
+    <div class="menu-overlay" id="menu-overlay"></div>
+    <nav class="side-menu" id="side-menu" aria-hidden="true">
+        <div class="side-menu-title">MOTOR MONITORING SYSTEM</div>
+
+        <div class="side-menu-group">HALAMAN LAIN</div>
+        <a href="/performance">▤ Performance History</a>
+        <a href="/dataset">🗂 Dataset Manager</a>
+    </nav>
     <div class="app-header">
         <div class="brand">
-            <div class="brand-icon">▣</div>
+            <button class="brand-icon menu-btn" id="menu-btn" aria-label="Buka menu" aria-expanded="false">☰</button>
             <div>
                 <h1>MOTOR MONITORING SYSTEM</h1>
                 <p>Motor 1 - Generator (Induction Motor)</p>
@@ -386,7 +422,6 @@
             <div id="live-datetime">Loading Date...</div>
             <div class="sys-online"><span id="system-state-label">ONLINE (FIREBASE)</span></div>
             MODE: <button class="btn-mode" id="mode-btn" onclick="triggerControl('toggle_mode')">AUTO</button>
-            <a href="/dataset" style="color: var(--cyan); text-decoration: none; font-size: 12px; font-weight: 600; margin-left: 12px; padding: 6px 10px; border: 1px solid var(--cyan); border-radius: 6px;">📷 Dataset</a>
         </div>
     </div>
 
@@ -440,7 +475,7 @@
         </div>
     </div>
 
-    <div class="charts-row">
+    <div class="charts-row" id="sec-trend">
         <div class="chart-card">
             <h3><span class="title-icon">🌡</span>DE / NDE BEARING TEMPERATURE TREND</h3>
             <div class="chart-container"><canvas id="tempChart"></canvas></div>
@@ -459,7 +494,7 @@
     <div class="mid-layout">
 
         <!-- KOLOM KIRI: KAMERA -->
-        <div class="camera-panel">
+        <div class="camera-panel" id="sec-camera">
             <div class="cam-header">
                 <h3><span class="title-icon">📷</span>LIVE CAMERA MONITORING</h3>
                 <div class="cam-live-indicator">LIVE</div>
@@ -471,7 +506,7 @@
         </div>
 
         <!-- KOLOM TENGAH: BEARING CONDITION + PROTECTION STATUS + EVENT LOG -->
-        <div class="mid-main-panel">
+        <div class="mid-main-panel" id="sec-alarm">
             <div class="mid-main-title"><span class="title-icon">⚙</span>BEARING CONDITION, PROTECTION AND EVENT LOG</div>
 
             <div class="bearing-condition-body">
@@ -514,7 +549,7 @@
 
         <!-- KOLOM KANAN: KONTROL & SETTING -->
         <div class="col-stack">
-            <div class="panel">
+            <div class="panel" id="sec-control">
                 <h3><span class="title-icon">⏻</span>MOTOR CONTROL</h3>
                 <div class="control-stack">
                     <button class="btn btn-start" onclick="triggerControl('start')">▶ START MOTOR</button>
@@ -523,7 +558,7 @@
                 </div>
             </div>
 
-            <div class="panel panel-flex-grow">
+            <div class="panel panel-flex-grow" id="sec-settings">
                 <h3><span class="title-icon">⚙</span>MOTOR PERFORMANCE SETTINGS</h3>
                 <div class="setting-item"><span>Max. DE Temp (°C)</span><input type="number" id="input-limit-temp-de" class="setting-input" value="80"></div>
                 <div class="setting-item"><span>Max. NDE Temp (°C)</span><input type="number" id="input-limit-temp-nde" class="setting-input" value="80"></div>
@@ -536,83 +571,26 @@
             </div>
         </div>
 
-    </div>
-
-    <!-- BARIS BAWAH: RIWAYAT (kiri) | GRAFIK GABUNGAN + EXPORT (kanan) -->
-    <div class="history-grid">
-        <div class="history-panel">
+        <!-- KOLOM TENGAH+KANAN (bawah): LIVE DATA -->
+        <div class="history-panel live-panel" id="sec-live">
             <div class="history-header">
-                <h3><span class="title-icon">▤</span>MOTOR PERFORMANCE HISTORY</h3>
+                <h3><span class="title-icon">▤</span>MOTOR LIVE DATA</h3>
             </div>
-            <div class="history-split">
-                <div class="history-half">
-                    <div class="history-half-title">HISTORY</div>
-                    <div class="history-scroll">
-                        <table class="history-table" id="history-excel-table">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Time</th>
-                                    <th>DE Temp (°C)</th>
-                                    <th>NDE Temp (°C)</th>
-                                    <th>RPM</th>
-                                    <th>Vib (mm/s)</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody id="history-table-body"></tbody>
-                        </table>
-                    </div>
-                </div>
-                <div class="history-half">
-                    <div class="history-half-title">LIVE</div>
-                    <div class="history-scroll history-live-box">
-                        <table class="history-table" id="history-live-table">
-                            <thead>
-                                <tr>
-                                    <th>No</th>
-                                    <th>Time</th>
-                                    <th>Event</th>
-                                    <th>DE Temp</th>
-                                    <th>NDE Temp</th>
-                                    <th>RPM</th>
-                                    <th>Vib (mm/s)</th>
-                                </tr>
-                            </thead>
-                            <tbody id="history-live-body"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="history-panel">
-            <div class="history-header">
-                <h3><span class="title-icon">📊</span>DE / NDE / RPM x10 / VIB</h3>
-                <div class="filter-controls">
-                    <select id="exportFormat" class="time-range-dropdown" style="background: #16a34a;">
-                        <option value="excel">📥 Export to Excel</option>
-                        <option value="pdf">📄 Export to PDF</option>
-                    </select>
-                    <button class="btn-save-settings" style="width: auto; padding: 6px 12px; margin-top: 0;" onclick="executeExport()">DOWNLOAD</button>
-                    <select id="quickTimeRange" class="time-range-dropdown" onchange="handleQuickRangeChange(this.value)">
-                        <option value="custom">📅 Custom Time Range...</option>
-                        <option value="5m">Past 5m</option>
-                        <option value="15m">Past 15m</option>
-                        <option value="1h">Past 1h</option>
-                        <option value="3h">Past 3h</option>
-                        <option value="6h">Past 6h</option>
-                        <option value="12h">Past 12h</option>
-                        <option value="24h" selected>Past 24h</option>
-                        <option value="2d">Past 2d</option>
-                        <option value="7d">Past 7d</option>
-                        <option value="30d">Past 30d</option>
-                    </select>
-                    <div id="history-status" style="font-size: 10px; color: var(--muted); margin-bottom: 6px;"></div>
-                </div>
-            </div>
-            <div class="history-chart-box">
-                <canvas id="hourlyHistoryChart"></canvas>
+            <div class="history-scroll history-live-box">
+                <table class="history-table" id="history-live-table">
+                    <thead>
+                        <tr>
+                            <th>No</th>
+                            <th>Time</th>
+                            <th>Event</th>
+                            <th>DE Temp</th>
+                            <th>NDE Temp</th>
+                            <th>RPM</th>
+                            <th>Vib (mm/s)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-live-body"></tbody>
+                </table>
             </div>
         </div>
     </div>
@@ -624,26 +602,6 @@
         <div style="color: var(--green); font-weight: 700;">● System Normal</div>
     </div>
     </div><!-- /.app-frame -->
-
-    <div class="modal-overlay" id="dateModal">
-        <div class="modal-card">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <h3 style="margin: 0; color: #A0ABBD; font-size: 13px;">SELECT CUSTOM TIME RANGE</h3>
-                <span style="cursor: pointer; color: #E74C3C; font-weight: bold;" onclick="closeDateModal()">✕</span>
-            </div>
-            <div class="modal-inputs-row">
-                <div class="modal-input-group">
-                    <label>Start</label>
-                    <input type="text" id="modalStartDate" class="modal-input-field" placeholder="Pilih Tanggal & Waktu">
-                </div>
-                <div class="modal-input-group">
-                    <label>Stop</label>
-                    <input type="text" id="modalEndDate" class="modal-input-field" placeholder="Pilih Tanggal & Waktu">
-                </div>
-            </div>
-            <button class="btn-apply-modal" onclick="applyModalFilter()">APPLY TIME RANGE</button>
-        </div>
-    </div>
 
     <script>
         const firebaseConfig = {
@@ -661,6 +619,24 @@
 
         // Socket.io: data real-time dari server
         const socket = io();
+        // ===== Menu samping =====
+        (function () {
+            const btn = document.getElementById('menu-btn');
+            const menu = document.getElementById('side-menu');
+            const overlay = document.getElementById('menu-overlay');
+
+            function setMenu(open) {
+                menu.classList.toggle('open', open);
+                overlay.classList.toggle('open', open);
+                btn.setAttribute('aria-expanded', String(open));
+                menu.setAttribute('aria-hidden', String(!open));
+            }
+
+            btn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
+            overlay.addEventListener('click', () => setMenu(false));
+            document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+
+        })();
         socket.on('connect', () => {
             console.log('Socket.io connected - Live data stream active');
             document.getElementById('system-state-label').innerText = 'ONLINE (SOCKET.IO)';
@@ -684,16 +660,7 @@
         let alarmRequiresReset = false;
         let runtimeSeconds = 0;
 
-        let startPicker, endPicker;
         window.addEventListener('DOMContentLoaded', () => {
-            const now = new Date();
-            const past = new Date();
-            past.setHours(now.getHours() - 24);
-
-            startPicker = flatpickr("#modalStartDate", { enableTime: true, dateFormat: "Y-m-d H:i:S", defaultDate: past });
-            endPicker = flatpickr("#modalEndDate", { enableTime: true, dateFormat: "Y-m-d H:i:S", defaultDate: now });
-
-            handleQuickRangeChange('24h');
             loadThresholds();
             updateLiveDateTime();
             setInterval(updateLiveDateTime, 1000);
@@ -745,164 +712,6 @@
                     if (isRunning) runtimeSeconds += 1;
                     applyRuntimeDisplay();
                 });
-        }
-
-        function openDateModal() { document.getElementById('dateModal').style.display = 'flex'; }
-        function closeDateModal() { document.getElementById('dateModal').style.display = 'none'; }
-
-        function formatDateToString(date) {
-            const y = date.getFullYear();
-            const m = String(date.getMonth() + 1).padStart(2, '0');
-            const d = String(date.getDate()).padStart(2, '0');
-            const h = String(date.getHours()).padStart(2, '0');
-            const min = String(date.getMinutes()).padStart(2, '0');
-            const s = String(date.getSeconds()).padStart(2, '0');
-            return `${y}-${m}-${d} ${h}:${min}:${s}`;
-        }
-
-        function fetchHistoryData(startStr, endStr) {
-            fetch(`/history?start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`)
-                .then(response => response.json())
-                .then(data => {
-                    hourlyChart.data.labels = data.labels;
-                    hourlyChart.data.datasets[0].data = data.temp_de;
-                    hourlyChart.data.datasets[1].data = data.temp_nde;
-                    hourlyChart.data.datasets[2].data = data.rpm.map(val => val / 10);
-                    hourlyChart.data.datasets[3].data = data.vib;
-                    hourlyChart.update();
-
-                    const tableBody = document.getElementById('history-table-body');
-                    const statusEl = document.getElementById('history-status');
-                    tableBody.textContent = '';
-                    if (data.labels.length === 0) {
-                        const tr = document.createElement('tr');
-                        const td = document.createElement('td');
-                        td.colSpan = 7;
-                        td.style.cssText = 'text-align:center; color: var(--muted); padding: 12px;';
-                        td.textContent = data.message || 'Belum ada data';
-                        tr.appendChild(td);
-                        tableBody.appendChild(tr);
-                        statusEl.textContent = data.message || 'Belum ada data';
-                        return;
-                    }
-                    data.table.forEach(row => {
-                        const tr = document.createElement('tr');
-                        const cells = [row.Date, row.Time, `${row.temp_de} °C`, `${row.temp_nde} °C`, row.rpm, `${row.vib} mm/s`, row.status || 'NORMAL'];
-                        cells.forEach((text, i) => {
-                            const td = document.createElement('td');
-                            td.textContent = text ?? '';
-                            if (i === 6) { td.style.color = '#22c55e'; td.style.fontWeight = 'bold'; }
-                            tr.appendChild(td);
-                        });
-                        tableBody.appendChild(tr);
-                    });
-                    statusEl.textContent = data.message || (data.demo === true ? 'Data demo (placeholder)' : 'Data dari server');
-                })
-                .catch(error => {
-                    console.error('Error fetching history:', error);
-                    document.getElementById('history-status').textContent = 'Gagal memuat data';
-                });
-        }
-
-        function executeExport() {
-            const format = document.getElementById('exportFormat').value;
-            if (format === 'excel') exportTableToExcel();
-            else if (format === 'pdf') exportTableToPDF();
-        }
-
-        function exportTableToExcel() {
-            const table = document.getElementById("history-excel-table");
-            if (!table || table.rows.length <= 1) { alert("Tidak ada data riwayat untuk diexport!"); return; }
-            const rangeSelect = document.getElementById('quickTimeRange');
-            const selectedText = rangeSelect.options[rangeSelect.selectedIndex].text;
-            const startVal = document.getElementById('modalStartDate').value;
-            const endVal = document.getElementById('modalEndDate').value;
-            const rangeInfo = (rangeSelect.value === 'custom') ? `Custom Range (${startVal} s/d ${endVal})` : `Range: ${selectedText}`;
-            const data = [
-                { "Date": "MOTOR PERFORMANCE HISTORY REPORT", "Time": "", "DE Temp (°C)": "", "NDE Temp (°C)": "", "RPM": "", "Vib (mm/s)": "", "Status": "" },
-                { "Date": `Export Period / Filter: ${rangeInfo}`, "Time": "", "DE Temp (°C)": "", "NDE Temp (°C)": "", "RPM": "", "Vib (mm/s)": "", "Status": "" },
-                { "Date": `Generated on: ${new Date().toLocaleString('id-ID')}`, "Time": "", "DE Temp (°C)": "", "NDE Temp (°C)": "", "RPM": "", "Vib (mm/s)": "", "Status": "" },
-                { "Date": "", "Time": "", "DE Temp (°C)": "", "NDE Temp (°C)": "", "RPM": "", "Vib (mm/s)": "", "Status": "" },
-                { "Date": "Date", "Time": "Time", "DE Temp (°C)": "DE Temp (°C)", "NDE Temp (°C)": "NDE Temp (°C)", "RPM": "RPM", "Vib (mm/s)": "Vib (mm/s)", "Status": "Status" }
-            ];
-            const rows = table.querySelectorAll("tr");
-            rows.forEach((row, rowIndex) => {
-                if (rowIndex === 0) return;
-                const cols = row.querySelectorAll("td");
-                if (cols.length >= 7) {
-                    data.push({
-                        "Date": cols[0].innerText.trim(),
-                        "Time": cols[1].innerText.trim(),
-                        "DE Temp (°C)": cols[2].innerText.trim(),
-                        "NDE Temp (°C)": cols[3].innerText.trim(),
-                        "RPM": cols[4].innerText.trim(),
-                        "Vib (mm/s)": cols[5].innerText.trim(),
-                        "Status": cols[6].innerText.trim()
-                    });
-                }
-            });
-            const ws = XLSX.utils.json_to_sheet(data, { skipHeader: true });
-            ws['!merges'] = [
-                { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
-                { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
-                { s: { r: 2, c: 0 }, e: { r: 2, c: 6 } }
-            ];
-            const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, ws, "Motor History");
-            XLSX.writeFile(wb, `Motor_History_${rangeSelect.value.toUpperCase()}_${new Date().toISOString().slice(0,10)}.xlsx`);
-        }
-
-        function exportTableToPDF() {
-            const table = document.getElementById("history-excel-table");
-            if (!table || table.rows.length <= 1) { alert("Tidak ada data riwayat untuk diexport ke PDF!"); return; }
-            const { jsPDF } = window.jspdf;
-            const doc = new jsPDF();
-            const rangeSelect = document.getElementById('quickTimeRange');
-            const selectedText = rangeSelect.options[rangeSelect.selectedIndex].text;
-            const startVal = document.getElementById('modalStartDate').value;
-            const endVal = document.getElementById('modalEndDate').value;
-            const rangeInfo = (rangeSelect.value === 'custom') ? `Custom Range (${startVal} s/d ${endVal})` : `Range: ${selectedText}`;
-            doc.setFontSize(14); doc.text("MOTOR PERFORMANCE HISTORY REPORT", 14, 15);
-            doc.setFontSize(10); doc.setTextColor(100, 100, 100);
-            doc.text(`Export Period / Filter: ${rangeInfo}`, 14, 22);
-            doc.text(`Generated on: ${new Date().toLocaleString('id-ID')}`, 14, 27);
-            const rows = table.querySelectorAll("tr");
-            const tableData = [];
-            rows.forEach((row, rowIndex) => {
-                if (rowIndex === 0) return;
-                const cols = row.querySelectorAll("td");
-                if (cols.length >= 7) {
-                    tableData.push([cols[0].innerText.trim(), cols[1].innerText.trim(), cols[2].innerText.trim(), cols[3].innerText.trim(), cols[4].innerText.trim(), cols[5].innerText.trim(), cols[6].innerText.trim()]);
-                }
-            });
-            doc.autoTable({ startY: 33, head: [['Date', 'Time', 'DE Temp (°C)', 'NDE Temp (°C)', 'RPM', 'Vib (mm/s)', 'Status']], body: tableData, theme: 'grid', headStyles: { fillColor: [41, 128, 185] }, styles: { fontSize: 8, cellPadding: 3 } });
-            doc.save(`Motor_History_${rangeSelect.value.toUpperCase()}_${new Date().toISOString().slice(0,10)}.pdf`);
-        }
-
-        function handleQuickRangeChange(val) {
-            if (val === 'custom') { openDateModal(); return; }
-            const now = new Date(); const past = new Date(); let hoursToSubtract = 24;
-            if (val === '5m') hoursToSubtract = 5 / 60;
-            else if (val === '15m') hoursToSubtract = 15 / 60;
-            else if (val === '1h') hoursToSubtract = 1;
-            else if (val === '3h') hoursToSubtract = 3;
-            else if (val === '6h') hoursToSubtract = 6;
-            else if (val === '12h') hoursToSubtract = 12;
-            else if (val === '24h') hoursToSubtract = 24;
-            else if (val === '2d') hoursToSubtract = 48;
-            else if (val === '7d') hoursToSubtract = 168;
-            else if (val === '30d') hoursToSubtract = 720;
-            past.setTime(now.getTime() - (hoursToSubtract * 60 * 60 * 1000));
-            startPicker.setDate(past); endPicker.setDate(now);
-            fetchHistoryData(formatDateToString(past), formatDateToString(now));
-        }
-
-        function applyModalFilter() {
-            const startVal = document.getElementById('modalStartDate').value;
-            const endVal = document.getElementById('modalEndDate').value;
-            if (!startVal || !endVal) { alert("Harap pilih waktu Start dan Stop dengan lengkap!"); return; }
-            closeDateModal();
-            fetchHistoryData(startVal, endVal);
         }
 
         function saveThresholds() { document.getElementById('confirmModal').style.display = 'flex'; }
@@ -1134,29 +943,6 @@
             data: { labels: Array(15).fill(''), datasets: [{ data: Array(15).fill(0), borderColor: '#3498DB', tension: 0.4, borderWidth: 2, pointRadius: 0, fill: false }] },
             options: sharedOptions(0, 10, thresholdVib)
         });
-        const hourlyChart = new Chart(document.getElementById('hourlyHistoryChart').getContext('2d'), {
-            type: 'line',
-            data: {
-                labels: [],
-                datasets: [
-                    { label: 'DE Temp (°C)', data: [], borderColor: '#E67E22', tension: 0.3, yAxisID: 'y' },
-                    { label: 'NDE Temp (°C)', data: [], borderColor: '#22d3ee', tension: 0.3, yAxisID: 'y' },
-                    { label: 'RPM (x10)', data: [], borderColor: '#2ECC71', tension: 0.3, yAxisID: 'y1' },
-                    { label: 'Vib (mm/s)', data: [], borderColor: '#3498DB', tension: 0.3, yAxisID: 'y2' }
-                ]
-            },
-            options: {
-                responsive: true, maintainAspectRatio: false,
-                plugins: { legend: { labels: { boxWidth: 10, font: { size: 10 }, color: '#FFFFFF' } } },
-                scales: {
-                    x: { grid: { display: false }, ticks: { color: '#9fb6c4', font: { size: 10 } } },
-                    y: { type: 'linear', display: true, position: 'left', min: 0, max: 100, grid: { color: '#163042' }, ticks: { color: '#9fb6c4', font: { size: 10 } } },
-                    y1: { type: 'linear', display: false, min: 0, max: 200 },
-                    y2: { type: 'linear', display: false, min: 0, max: 10 }
-                }
-            }
-        });
-
         let systemMode = "AUTO";
         let logMessages = [
             `<span style="color: #2ECC71;">[00:00:01] System initialized in AUTO mode.</span>`,
@@ -1202,7 +988,7 @@
             const allCards = ['card-temp-de', 'card-temp-nde', 'card-rpm', 'card-vib', 'card-volt', 'card-curr', 'card-runtime'];
             const statusBadge = el('gen-status');
             const stateLabel = el('system-state-label');
-            const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+            const nowStr = localNowStr();
 
             isRunning = (data.state === 'RUNNING');
             systemMode = data.mode || 'AUTO';
@@ -1302,6 +1088,12 @@
             vibChart.data.datasets[0].data.shift(); vibChart.data.datasets[0].data.push(vibVal); vibChart.update('none');
         }
 
+        function localNowStr() {
+            const d = new Date();
+            const p = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+        }
+
         function addLiveHistoryRow(timestamp, tempDe, tempNde, rpm, vib, status) {
             const tableBody = document.getElementById('history-live-body');
             const statusColor = (status === 'NORMAL') ? '#22c55e' : (status === 'WARNING' ? '#f59e0b' : '#ef4444');
@@ -1342,7 +1134,7 @@
                     addLog('#2ECC71', 'Motor manually STARTED.');
                 } else if (cmd === 'stop') {
                     document.getElementById('tripModal').style.display = 'none';
-                    addLiveHistoryRow(new Date().toISOString().replace('T', ' ').substring(0, 19), '0.0', '0.0', '0', '0.0', 'STOPPED');
+                    addLiveHistoryRow(localNowStr(), '0.0', '0.0', '0', '0.0', 'STOPPED');
                     addLog('#E74C3C', 'Motor manually STOPPED.');
                 } else if (cmd === 'reset') {
                     alarmRequiresReset = false;

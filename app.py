@@ -61,6 +61,47 @@ _origins_env = os.getenv('ALLOWED_ORIGINS')
 _cors = [o.strip() for o in _origins_env.split(',')] if _origins_env else None
 socketio = SocketIO(app, cors_allowed_origins=_cors, async_mode='threading')
 
+# ---------------- FIREBASE (server-side history logging) ----------------
+try:
+    import firebase_admin
+    from firebase_admin import credentials, db
+    _firebase_available = True
+except ImportError:  # pragma: no cover - dependency missing
+    firebase_admin = None
+    credentials = None
+    db = None
+    _firebase_available = False
+
+_firebase_initialized = False
+_firebase_app = None
+
+
+def init_firebase():
+    """Initialize Firebase Admin only when a service account key exists.
+    Returns immediately (no-op) when firebase-admin is not installed."""
+    global _firebase_initialized, _firebase_app
+    if not _firebase_available or firebase_admin is None:
+        return
+    if _firebase_initialized:
+        return
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    sa_file = os.path.join(base_dir, 'serviceAccountKey.json')
+    db_url = os.getenv('FIREBASE_DATABASE_URL',
+                       'https://hmi-generator-default-rtdb.firebaseio.com')
+    if os.path.exists(sa_file):
+        try:
+            cred = credentials.Certificate(sa_file)
+            _firebase_app = firebase_admin.initialize_app(cred, {'databaseURL': db_url})
+            _firebase_initialized = True
+            print("Firebase Admin initialized")
+        except Exception as e:
+            print(f"Firebase Admin init failed: {e}")
+    else:
+        print("serviceAccountKey.json not found; Firebase history logging disabled")
+
+
+init_firebase()
+
 
 # ---------------- CSRF ----------------
 def generate_csrf_token():
@@ -342,7 +383,22 @@ def emit_motor_data():
                     if reasons:
                         do_trip(reasons)
                 data = snapshot_state()
-            socketio.emit('motor_data', data)
+                # Broadcast live UI to all connected clients (Socket.io)
+                socketio.emit('motor_data', data)
+                # --- Server-side history logging (Firebase) ---
+                if _firebase_initialized and db is not None:
+                    try:
+                        firebase_payload = {
+                            'temp_de': data['temp_de'], 'temp_nde': data['temp_nde'],
+                            'rpm': data['rpm'], 'vib': data['vib'], 'volt': data['volt'],
+                            'curr': data['curr'], 'mode': data['mode'], 'state': data['state'],
+                            'trip_lock': data['trip_lock'], 'trip_reason': data['trip_reason'],
+                            'timestamp': data['timestamp']
+                        }
+                        db.reference('motor_status').set(firebase_payload)
+                        db.reference('motor_history').push(firebase_payload)
+                    except Exception as e:
+                        print(f"Firebase write error: {e}")
         except Exception as e:
             print(f"Error emitting data: {e}")
         socketio.sleep(1.0)
@@ -355,6 +411,11 @@ socketio.start_background_task(emit_motor_data)
 @app.route('/')
 def index():
     return render_template('index.html')
+
+
+@app.route('/performance')
+def performance_page():
+    return render_template('history.html')
 
 
 @app.route('/data')
@@ -382,6 +443,9 @@ def get_history():
     start_time = request.args.get('start')
     end_time = request.args.get('end')
     if start_time and end_time:
+        records = _fetch_firebase_history(start_time, end_time)
+        if records is not None:
+            return jsonify(_format_history_records(records))
         # TODO: ganti dengan data riil dari Firebase bila sudah siap.
         demo_table = [
             {"Date": start_time, "Time": "00:00:00", "temp_de": 50.0, "temp_nde": 48.0, "rpm": 1380, "vib": 2.1, "status": "NORMAL"},
@@ -403,6 +467,60 @@ def get_history():
         "temp_nde": [], "rpm": [], "vib": [], "table": [],
         "message": "Pilih rentang waktu dahulu"
     })
+
+
+def _format_firebase_timestamp(ts):
+    """Normalize Firebase timestamp string to 'YYYY-MM-DD HH:MM:SS'."""
+    if not ts:
+        return '-'
+    return str(ts).replace('T', ' ').split('.')[0]
+
+
+def _fetch_firebase_history(start_time, end_time):
+    """Fetch and filter motor_history from Firebase. Returns None when unavailable."""
+    if not _firebase_initialized or db is None:
+        return None
+    try:
+        snapshot = db.reference('motor_history').get()
+        if not snapshot:
+            return None
+        records = []
+        for key, val in snapshot.items():
+            ts = val.get('timestamp', '')
+            if start_time <= ts <= end_time:
+                records.append({'key': key, **val})
+        records.sort(key=lambda r: r.get('timestamp', ''))
+        return records
+    except Exception:
+        return None
+
+
+def _format_history_records(records):
+    """Convert Firebase records into the format expected by the frontend charts + table."""
+    labels = [_format_firebase_timestamp(r.get('timestamp')) for r in records]
+    table = []
+    for r in records:
+        ts = r.get('timestamp', '')
+        date_part, _, time_part = _format_firebase_timestamp(ts).partition(' ')
+        state = r.get('state') or 'UNKNOWN'
+        status = state if state in ('RUNNING', 'STOPPED', 'TRIP_LOCKED') else 'UNKNOWN'
+        table.append({
+            'Date': date_part,
+            'Time': time_part,
+            'temp_de': r.get('temp_de', 0),
+            'temp_nde': r.get('temp_nde', 0),
+            'rpm': r.get('rpm', 0),
+            'vib': r.get('vib', 0),
+            'status': status
+        })
+    return {
+        'real_data': True, 'demo': False, 'labels': labels,
+        'temp_de': [r.get('temp_de', 0) for r in records],
+        'temp_nde': [r.get('temp_nde', 0) for r in records],
+        'rpm': [r.get('rpm', 0) for r in records],
+        'vib': [r.get('vib', 0) for r in records],
+        'table': table, 'message': 'Data dari Firebase'
+    }
 
 
 @app.route('/control', methods=['GET', 'POST'])
